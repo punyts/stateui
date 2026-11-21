@@ -66,6 +66,26 @@ const canReuse = (item: RenderedItem, entry: ItemEntry) => {
 };
 
 /**
+ * Puts a node before reference in parent. A node already in parent is moved with moveBefore where the browser has it,
+ * which keeps its state (the focus in it, an iframe's document); otherwise, or when the move is refused, it is inserted
+ * @param parent
+ * @param child
+ * @param reference
+ */
+const placeBefore = (parent: Node, child: Node, reference: Node) => {
+    const mover = parent as Node & { moveBefore?: (node: Node, before: Node | null) => void };
+    if (child.parentNode === parent && typeof mover.moveBefore === 'function') {
+        try {
+            mover.moveBefore(child, reference);
+            return;
+        } catch {
+            //a move between documents or out of a disconnected tree: insert instead
+        }
+    }
+    parent.insertBefore(child, reference);
+};
+
+/**
  * Binds repeat to its anchor comment. Each evaluation yields an iterator; every entry gets a child scope with the
  * iterator locals ($k key, $i position, $v value with its store path when it has one, so item bindings subscribe to
  * their own item only) and an instance of the item template. Unkeyed reconcile: items are reused while (key, path)
@@ -154,13 +174,28 @@ export const attachRepeat = (node: Node, entry: PlanEntry, scope: Scope): Bindin
      * @param iterator
      * @param entries
      */
+    /**
+     * The item that holds the focus, through shadow roots: moving it would lose the focus or (with moveBefore) scroll it
+     * into view, so the keyed reconcile keeps it in place
+     */
+    const focusedItem = (): RenderedItem | undefined => {
+        const chain: Element[] = [];
+        for (let active = node.ownerDocument?.activeElement ?? null; active; active = active.shadowRoot?.activeElement ?? null) {
+            chain.push(active);
+        }
+        if (chain.length === 0) {
+            return undefined;
+        }
+        return items.find((item) => item.nodes.some((itemNode) => chain.some((active) => itemNode.contains(active))));
+    };
+
     const reconcileKeyed = (iterator: ExpressionIterator | undefined, entries: ItemEntry[]) => {
         const keyValues = entries.map((itemEntry) => {
             const keyScope = scope.child(localsFor(iterator!, itemEntry));
             return keyScope.evaluate(data.key!);
         });
         reportDuplicateKeys(entries, keyValues);
-        const plan = planKeyed(items, keyValues, (item) => item.keyValue);
+        const plan = planKeyed(items, keyValues, (item) => item.keyValue, focusedItem());
 
         for (const item of plan.removed) {
             disposeItem(item);
@@ -184,12 +219,9 @@ export const attachRepeat = (node: Node, entry: PlanEntry, scope: Scope): Bindin
         for (let position = next.length - 1; position >= 0; position--) {
             const item = next[position];
             if (!plan.stable.has(item)) {
-                const toInsert = item.nodes.length === 1 ? item.nodes[0] : (() => {
-                    const fragment = node.ownerDocument!.createDocumentFragment();
-                    item.nodes.forEach((itemNode) => fragment.appendChild(itemNode));
-                    return fragment;
-                })();
-                node.parentNode!.insertBefore(toInsert, reference);
+                for (const itemNode of item.nodes) {
+                    placeBefore(node.parentNode!, itemNode, reference);
+                }
             }
             reference = item.nodes[0] ?? reference;
         }
@@ -231,12 +263,35 @@ export const attachRepeat = (node: Node, entry: PlanEntry, scope: Scope): Bindin
         items = [...kept, ...created];
     };
 
+    /*
+     * A reconcile renders items, and an item that writes below the collection (a sort or filter listens to every such
+     * write) would start another reconcile from the items before this one's: it is run once this one is done instead
+     */
+    let reconciling = false;
+    let stale = false;
+    const apply = (value: unknown) => {
+        if (reconciling) {
+            stale = true;
+            return;
+        }
+        reconciling = true;
+        try {
+            reconcile(value);
+        } finally {
+            reconciling = false;
+        }
+        if (stale) {
+            stale = false;
+            binding.update();
+        }
+    };
+
     const binding = createBinding({
         scope,
         expressions: entry.parts,
         kind: entry.kind,
         nodePath: entry.nodePath,
-        apply: reconcile,
+        apply,
     });
 
     //sort and filter read item fields, which only emit on item paths

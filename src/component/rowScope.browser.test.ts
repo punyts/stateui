@@ -52,6 +52,23 @@ describe('row scoping and keyed-map repeat in Chromium', () => {
     });
 
     describe('a keyed object map', () => {
+        it('should keep a row component it moves as it is, with the focus in its input', () => {
+            // Arrange
+            const { store, rows, names } = setup({ map: { a: { name: 'Ay' }, b: { name: 'Bee' }, c: { name: 'Cee' } } }, '$.map', '$k');
+            const moved = rows()[2]!;
+            const input = moved.shadowRoot!.querySelector('input')!;
+            input.focus();
+
+            // Act: c to the front; a reorder that keeps a and b in place moves c alone
+            store.replace('$.map', { c: { name: 'Cee' }, a: { name: 'Ay' }, b: { name: 'Bee' } });
+
+            // Assert
+            expect(names()).toEqual(['Cee', 'Ay', 'Bee']);
+            expect(rows()[0]).toBe(moved);
+            expect(moved.shadowRoot!.querySelector('input')).toBe(input);
+            expect(moved.shadowRoot!.activeElement).toBe(input);
+        });
+
         it('should scope each row component to $.map.<key>, in insertion order, and write edits back to that entry', () => {
             // Arrange
             const { store, rows, names } = setup({ map: { b: { name: 'Bee' }, a: { name: 'Ay' } } }, '$.map', '$k');

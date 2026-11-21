@@ -46,12 +46,13 @@ const longestIncreasingSubsequence = (sequence: readonly number[]) => {
  * Plans a keyed list update. Items are matched by key (a Map, so SameValueZero); a key repeated in the new list
  * reuses the existing item once and creates new items for the rest. Reused items whose relative order survives (one
  * longest increasing run of their old positions) stay put, so removing one of n items moves nothing and moving the
- * last item to the front moves one
+ * last item to the front moves one. A reused `keep` item (the one holding focus) is in that run: the others move around it
  * @param existing - items in their current DOM order
  * @param nextKeys - keys of the new list, in order
  * @param keyOf
+ * @param keep - an existing item that should not move, when it is reused
  */
-export const reconcileKeyed = <T>(existing: readonly T[], nextKeys: readonly unknown[], keyOf: (item: T) => unknown): KeyedPlan<T> => {
+export const reconcileKeyed = <T>(existing: readonly T[], nextKeys: readonly unknown[], keyOf: (item: T) => unknown, keep?: T): KeyedPlan<T> => {
     const byKey = new Map<unknown, T>();
     const oldPosition = new Map<T, number>();
     existing.forEach((item, position) => {
@@ -72,7 +73,14 @@ export const reconcileKeyed = <T>(existing: readonly T[], nextKeys: readonly unk
     const reused = new Set(matches.filter((item): item is T => item !== undefined));
     const removed = existing.filter((item) => !reused.has(item));
 
-    const reusedInOrder = matches.filter((item): item is T => item !== undefined);
+    let reusedInOrder = matches.filter((item): item is T => item !== undefined);
+    if (keep !== undefined && reused.has(keep)) {
+        // Only items on keep's side of it in both orders can stay with it; every increasing run of those extends with keep
+        const keepOld = oldPosition.get(keep)!;
+        const keepNew = reusedInOrder.indexOf(keep);
+        reusedInOrder = reusedInOrder.filter((item, index) => item === keep
+            || (index < keepNew ? oldPosition.get(item)! < keepOld : oldPosition.get(item)! > keepOld));
+    }
     const stableIndexes = longestIncreasingSubsequence(reusedInOrder.map((item) => oldPosition.get(item)!));
     const stable = new Set(stableIndexes.map((index) => reusedInOrder[index]));
 

@@ -55,6 +55,12 @@ const findScopeOwner = (el: Element): { owner: Element; context: MountContext } 
 export const findParentScope = (el: Element): MountContext | undefined => findScopeOwner(el)?.context;
 
 /**
+ * Returns the element that provides el's scope: the nearest mounted root or attached component above it
+ * @param el
+ */
+export const findScopeOwnerElement = (el: Element): Element | undefined => findScopeOwner(el)?.owner;
+
+/**
  * Returns the nearest mounted root above el (crossing shadow roots), ignoring components in between: an attached
  * component got its own scope from that same root
  * @param el

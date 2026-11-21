@@ -10,7 +10,7 @@ import type { CompiledTemplate } from '../template/compile.js';
 import { instantiate, type TemplateInstance } from '../template/instantiate.js';
 import { findParentScope } from './context.js';
 import type { Controller, ControllerContext, ScopeConsumer, ScopeProvider } from './types.js';
-import { connectConsumer, disconnectConsumer } from './waiting.js';
+import { connectConsumer, disconnectConsumer, moveConsumer } from './waiting.js';
 
 export type ShadowMode = 'open' | 'closed' | false;
 
@@ -54,6 +54,11 @@ export class StateUIElement extends HTMLElement implements ScopeProvider, ScopeC
 
     disconnectedCallback(): void {
         disconnectConsumer(this);
+    }
+
+    /** Moved with moveBefore: kept as it is under the same scope owner (see moveConsumer) */
+    connectedMoveCallback(): void {
+        moveConsumer(this);
     }
 
     /**

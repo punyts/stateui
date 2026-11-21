@@ -3,7 +3,7 @@ import Expression from '@punyts/expression';
 import { createBinding, type Binding } from '../binding/Binding.js';
 import { findNodeSettings, findParentScope } from '../component/context.js';
 import type { ScopeConsumer, ScopeProvider } from '../component/types.js';
-import { connectConsumer, disconnectConsumer } from '../component/waiting.js';
+import { connectConsumer, disconnectConsumer, moveConsumer } from '../component/waiting.js';
 import { resolveScopePath } from '../scope/path.js';
 import { Scope } from '../scope/Scope.js';
 import {
@@ -66,6 +66,11 @@ export class SuiNode extends HTMLElement implements ScopeProvider, ScopeConsumer
 
     disconnectedCallback(): void {
         disconnectConsumer(this);
+    }
+
+    /** Moved with moveBefore: kept as it is under the same scope owner (see moveConsumer) */
+    connectedMoveCallback(): void {
+        moveConsumer(this);
     }
 
     attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void {

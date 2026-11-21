@@ -1,11 +1,13 @@
 import { report } from '@punyts/core';
-import { findMountRoot, findParentScope, isBeneath } from './context.js';
+import { findMountRoot, findParentScope, findScopeOwnerElement, isBeneath } from './context.js';
 import type { ScopeConsumer } from './types.js';
 
 //consumers that connected before any scope was resolvable for them
 const waiting: Set<ScopeConsumer> = new Set();
 //consumers that are attached, so unmount can detach the ones its root owns
 const attached: Set<ScopeConsumer> = new Set();
+//the element that provided each attached consumer's scope, so a move under the same one keeps it attached
+const owners: WeakMap<ScopeConsumer, Element | undefined> = new WeakMap();
 
 /**
  * Parks a consumer until a mount above it makes a scope resolvable. Emits one debug report: waiting is normal (e.g.
@@ -31,10 +33,24 @@ export const unregisterWaiting = (consumer: ScopeConsumer): void => {
 export const connectConsumer = (consumer: ScopeConsumer): void => {
     if (findParentScope(consumer.element)) {
         attached.add(consumer);
+        owners.set(consumer, findScopeOwnerElement(consumer.element));
         consumer.attach();
         return;
     }
     registerWaiting(consumer);
+};
+
+/**
+ * Handles a consumer moved with moveBefore (connectedMoveCallback). Under the same scope owner it stays attached as it
+ * is, so what it renders (and the focus in it) is kept; under another one it is detached and connected again
+ * @param consumer
+ */
+export const moveConsumer = (consumer: ScopeConsumer): void => {
+    if (attached.has(consumer) && owners.get(consumer) === findScopeOwnerElement(consumer.element)) {
+        return;
+    }
+    disconnectConsumer(consumer);
+    connectConsumer(consumer);
 };
 
 /**
@@ -57,6 +73,7 @@ export const attachWaitingBeneath = (host: Element): void => {
         if (isBeneath(consumer.element, host) && findParentScope(consumer.element)) {
             waiting.delete(consumer);
             attached.add(consumer);
+            owners.set(consumer, findScopeOwnerElement(consumer.element));
             consumer.attach();
         }
     }

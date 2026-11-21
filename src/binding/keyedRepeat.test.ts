@@ -42,6 +42,19 @@ describe('reconcileKeyed', () => {
         expect([...plan.stable].sort()).toEqual(['a', 'c']);
     });
 
+    it('should keep the item it is told to keep in place and move the others around it', () => {
+        // Arrange: without keep, moving the last item to the front leaves a, b and c in place and moves d
+        const existing = ['a', 'b', 'c', 'd'];
+
+        // Act
+        const plan = reconcileKeyed(existing, ['d', 'a', 'b', 'c'], (item) => item, 'd');
+        const reversed = reconcileKeyed(existing, ['d', 'c', 'b', 'a'], (item) => item, 'b');
+
+        // Assert
+        expect([...plan.stable]).toEqual(['d']);
+        expect([...reversed.stable]).toEqual(['b']);
+    });
+
     it('should match keys by SameValueZero', () => {
         // Act
         const plan = reconcileKeyed([NaN, 0], [NaN, -0], (item) => item);
