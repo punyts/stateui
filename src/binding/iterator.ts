@@ -20,9 +20,57 @@ export interface RepeatEntryData {
     readsItems: boolean;
     //filter compacts array keys, so <collection>.<key> is not an item path
     filtered: boolean;
+    //the fields below an item that the sort and filter read ("slotOrder", "a.b"); undefined when they read the whole
+    //item or a field chosen at run time, so every item-level write re-runs the repeat
+    itemFields?: string[];
     item: CompiledTemplate;
     key?: CompiledExpression;
+    //the key expression is the iterator's own key local (key="{{ $k }}"): each entry's key value is its key
+    keyIsItemKey: boolean;
 }
+
+const PATT_PLAIN_FIELD = /^[A-Za-z0-9_$]+(\.[A-Za-z0-9_$]+)*$/;
+
+/**
+ * The fields below an item that a sort path and a filter's variables read through the value local; undefined when one
+ * reads the whole item, a field by a dynamic index, or anything else it cannot name
+ * @param valueLocal
+ * @param keyLocals - the key and index locals, which read no field
+ * @param sortBy
+ * @param filterVariables
+ */
+const itemFieldsOf = (valueLocal: string | undefined, keyLocals: string[], sortBy: string | undefined, filterVariables: string[]): string[] | undefined => {
+    const fields = new Set<string>();
+    const add = (path: string): boolean => {
+        const head = path.split(/[.[]/)[0];
+        if (keyLocals.includes(head)) {
+            return true;
+        }
+        if (valueLocal === undefined || head !== valueLocal || !path.startsWith(`${head}.`)) {
+            return false;
+        }
+        const field = path.slice(head.length + 1);
+        if (!PATT_PLAIN_FIELD.test(field) || field.split('.').some((segment) => segment.startsWith('$'))) {
+            return false;
+        }
+        fields.add(field);
+        return true;
+    };
+    //a sort names an item field bare ("sort name") or through the value local ("sort $v.name")
+    if (sortBy !== undefined && !sortBy.startsWith('$') && PATT_PLAIN_FIELD.test(sortBy)) {
+        fields.add(sortBy);
+    }
+    else if (sortBy !== undefined && !add(sortBy)) {
+        return undefined;
+    }
+    for (const variable of filterVariables) {
+        const head = variable.split(/[.[]/)[0];
+        if ((head === valueLocal || keyLocals.includes(head)) && !add(variable)) {
+            return undefined;
+        }
+    }
+    return [...fields];
+};
 
 /**
  * When element has repeat="{{ k,i,v in collection ... }}", compiles it: the element, minus repeat and key, becomes
@@ -77,9 +125,11 @@ export const compileRepeat = (
         collection,
         readsItems: match[6] !== undefined || match[8] !== undefined,
         filtered: match[8] !== undefined,
+        itemFields: itemFieldsOf(match[3], [match[1], match[2]].filter((name): name is string => !!name), match[6], match[8] !== undefined ? iterator.variables : []),
         //moving the element into its own template removes it from the parent content
         item: compileNodes([element]),
         key,
+        keyIsItemKey: key !== undefined && key.original.trim() === match[1],
     };
     //the iterator's own locals (used in filter) are not store paths of the enclosing scope, so the repeat binding
     //subscribes through a copy whose variables leave them out

@@ -88,16 +88,83 @@ const truncateAtWildcard = (path: string) => {
  * @param path
  * @param floor
  */
-const addWithAncestors = (paths: Set<string>, path: string, floor: string) => {
+const addWithAncestors = (paths: Set<string>, path: string, floor: string, own?: Set<string>) => {
+    own?.add(path);
     if (path === '$') {
         paths.add(path);
         return;
     }
-    const segments = path.slice(2).split('.');
     const underFloor = floor !== '$' && (path === floor || path.startsWith(`${floor}.`));
-    const floorDepth = underFloor ? floor.slice(2).split('.').length : 1;
-    for (let depth = segments.length; depth >= floorDepth; depth--) {
-        paths.add(`$.${segments.slice(0, depth).join('.')}`);
+    //the shallowest path added: the floor, or the path's first segment; each ancestor is the path cut at a dot
+    const firstDot = path.indexOf('.', 2);
+    const shallowest = underFloor ? floor.length : firstDot < 0 ? path.length : firstDot;
+    for (let end = path.length; end >= shallowest; end = path.lastIndexOf('.', end - 1)) {
+        paths.add(end === path.length ? path : path.slice(0, end));
+    }
+};
+
+/** The one store listener of an ancestor path and the subscriptions that share it */
+interface AncestorHub {
+    listener: EventListenerFn;
+    members: Set<EventListenerFn>;
+}
+
+const ancestorHubs = new WeakMap<Store<any>, Map<string, AncestorHub>>();
+
+/**
+ * Adds a subscription to the shared listener of an ancestor path, registering that listener with the store for the
+ * first one. Every binding beneath a list listens to the list's path and those above it, so one listener per path
+ * stands in for all of them. A path that only holds a variable hears a replace or delete of itself; a child of it
+ * added, changed or removed is heard at the child's own path, which is the variable or one of its ancestors, so the
+ * shared listener passes it over once rather than each binding hearing it. An array's children are the exception:
+ * removing an element moves the elements after it without their own events
+ * @param store
+ * @param path
+ * @param member
+ */
+const joinAncestor = (store: Store<any>, path: string, member: EventListenerFn) => {
+    let hubs = ancestorHubs.get(store);
+    if (hubs === undefined) {
+        hubs = new Map();
+        ancestorHubs.set(store, hubs);
+    }
+    let hub = hubs.get(path);
+    if (hub === undefined) {
+        const members = new Set<EventListenerFn>();
+        const listener: EventListenerFn = (changed, value, oldValue, action, origin) => {
+            if (action.endsWith('-child') && !Array.isArray(store.get<unknown>(changed))) {
+                return;
+            }
+            //a member may dispose others or add new ones while it runs: those added hear the next event, those removed none
+            for (const each of [...members]) {
+                if (members.has(each)) {
+                    each(changed, value, oldValue, action, origin);
+                }
+            }
+        };
+        hub = { listener, members };
+        hubs.set(path, hub);
+        store.on(path, listener);
+    }
+    hub.members.add(member);
+};
+
+/**
+ * Removes a subscription from the shared listener of an ancestor path, and the listener from the store with the last one
+ * @param store
+ * @param path
+ * @param member
+ */
+const leaveAncestor = (store: Store<any>, path: string, member: EventListenerFn) => {
+    const hubs = ancestorHubs.get(store);
+    const hub = hubs?.get(path);
+    if (hubs === undefined || hub === undefined) {
+        return;
+    }
+    hub.members.delete(member);
+    if (hub.members.size === 0) {
+        hubs.delete(path);
+        store.off(path, hub.listener);
     }
 };
 
@@ -284,16 +351,20 @@ export class Scope {
      * that follow in the same group are prefixes of the first one and use its first indexers. When the indexers can't
      * be matched or hold no usable key, only the prefix is subscribed.
      *
+     * The ancestors that are not themselves a variable's path come back apart (`ancestors`): subscribe() passes over a
+     * child event there, so adding one more child to a list does not re-evaluate every binding beneath the list.
+     *
      * Also returns the paths of the indexer variables, which subscribe() watches to move the entry subscription
      * @param variables
      */
     #getSubscriptionPaths(variables: string[]) {
         const paths: Set<string> = new Set();
+        const own: Set<string> = new Set();
         const indexerPaths: Set<string> = new Set();
         const addVariable = (target: Set<string>, variable: string) => {
             const classified = classifyVariable(variable, this);
             if (classified?.kind === 'store') {
-                addWithAncestors(target, truncateAtWildcard(classified.path), this.ancestorFloor);
+                addWithAncestors(target, truncateAtWildcard(classified.path), this.ancestorFloor, target === paths ? own : undefined);
             }
         };
 
@@ -307,7 +378,7 @@ export class Scope {
                 continue;
             }
 
-            addWithAncestors(paths, truncateAtWildcard(classified.prefix), this.ancestorFloor);
+            addWithAncestors(paths, truncateAtWildcard(classified.prefix), this.ancestorFloor, own);
             const count = countEverySegments(variable);
             let indexers: string[] | undefined;
             if (group && (group.first === variable || group.first.startsWith(`${variable}.`)) && count <= group.indexers.length) {
@@ -327,10 +398,17 @@ export class Scope {
             }
             const entry = bindEverySegments(variable, indexers.map((indexer) => readVariable(indexer, this)), this);
             if (entry) {
-                addWithAncestors(paths, truncateAtWildcard(entry), this.ancestorFloor);
+                addWithAncestors(paths, truncateAtWildcard(entry), this.ancestorFloor, own);
             }
         }
-        return { paths, indexerPaths };
+        const ancestors: Set<string> = new Set();
+        for (const path of paths) {
+            if (!own.has(path)) {
+                ancestors.add(path);
+                paths.delete(path);
+            }
+        }
+        return { paths, ancestors, indexerPaths };
     }
 
     /**
@@ -343,6 +421,7 @@ export class Scope {
      */
     subscribe(variables: string[], listener: EventListenerFn): Subscription {
         let registered: Set<string> = new Set();
+        let registeredAncestors: Set<string> = new Set();
         let registeredIndexers: Set<string> = new Set();
         let currentVariables = variables;
         let disposed = false;
@@ -368,9 +447,26 @@ export class Scope {
             }
         };
 
+        //this subscription's place in the shared listener of each ancestor path (see ancestorHub)
+        const onAncestor: EventListenerFn = (path, value, oldValue, action, origin) => listener(path, value, oldValue, action, origin);
+        const syncAncestors = (current: Set<string>, next: Set<string>) => {
+            for (const path of current) {
+                if (!next.has(path)) {
+                    leaveAncestor(this.store, path, onAncestor);
+                }
+            }
+            for (const path of next) {
+                if (!current.has(path)) {
+                    joinAncestor(this.store, path, onAncestor);
+                }
+            }
+            return next;
+        };
+
         const refresh = () => {
             const next = this.#getSubscriptionPaths(currentVariables);
             registered = sync(registered, next.paths, listener);
+            registeredAncestors = syncAncestors(registeredAncestors, next.ancestors);
             registeredIndexers = sync(registeredIndexers, next.indexerPaths, moveEntries);
         };
 
@@ -383,6 +479,7 @@ export class Scope {
                 }
                 disposed = true;
                 registered = sync(registered, new Set(), listener);
+                registeredAncestors = syncAncestors(registeredAncestors, new Set());
                 registeredIndexers = sync(registeredIndexers, new Set(), moveEntries);
             },
             resubscribe: (nextVariables: string[]) => {

@@ -1,3 +1,4 @@
+import { addListener, clearListeners, setCategories } from '@punyts/core';
 import { createStore } from '@punyts/state';
 import { TemplateCompileError } from '../errors.js';
 import { Scope } from '../scope/Scope.js';
@@ -98,6 +99,29 @@ describe('repeat', () => {
 
             // Assert
             expect(texts(root)).toEqual(['b', 'c', 'z']);
+        });
+
+        it('should not run a sorted repeat again for a write to an item field its sort does not read', () => {
+            // Arrange
+            const reconciles: string[] = [];
+            setCategories(['stateui.repeat']);
+            addListener((_timestamp, category) => { reconciles.push(category); }, ['stateui.repeat']);
+            const { store, root } = render('<ul><li repeat="{{ $k,$i,$v in $.items sort $v.order asc }}" key="{{ $k }}">{{ $v.name }}</li></ul>', {
+                items: { b: { order: 2, name: 'B' }, a: { order: 1, name: 'A' } },
+            });
+            reconciles.length = 0;
+
+            // Act
+            store.set('items.a.name', 'Z');
+            const afterUnread = reconciles.length;
+            store.set('items.a.order', 3);
+
+            // Assert
+            setCategories(['info', 'error', 'stack']);
+            clearListeners();
+            expect(afterUnread).toBe(0);
+            expect(reconciles).toHaveLength(1);
+            expect(texts(root)).toEqual(['B', 'Z']);
         });
 
         it('should only update the bindings of the item whose path changed', () => {

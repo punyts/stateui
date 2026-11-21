@@ -199,7 +199,8 @@ export const attachRepeat = (node: Node, entry: PlanEntry, scope: Scope): Bindin
     };
 
     const reconcileKeyed = (iterator: ExpressionIterator | undefined, entries: ItemEntry[]): ReconcileCounts => {
-        const keyValues = entries.map((itemEntry) => {
+        //key="{{ $k }}" needs no scope per entry to say what the entry's key is
+        const keyValues = data.keyIsItemKey ? entries.map((itemEntry) => itemEntry.key) : entries.map((itemEntry) => {
             const keyScope = scope.child(localsFor(iterator!, itemEntry));
             return keyScope.evaluate(data.key!);
         });
@@ -331,7 +332,20 @@ export const attachRepeat = (node: Node, entry: PlanEntry, scope: Scope): Bindin
             itemListener = undefined;
         }
         if (collectionPath !== undefined) {
-            const listener: EventListenerFn = () => binding.update();
+            //a write below an item re-runs the repeat only when it reaches a field the sort or filter reads: the item
+            //itself, a field read, or an object above one. Other writes (the rest of a row's fields) change no order
+            const fields = data.itemFields;
+            const listener: EventListenerFn = (path) => {
+                if (fields !== undefined && path.startsWith(`${collectionPath}.`)) {
+                    const below = path.slice(collectionPath.length + 1);
+                    const dot = below.indexOf('.');
+                    const field = dot < 0 ? '' : below.slice(dot + 1);
+                    if (field !== '' && !fields.some((read) => read === field || read.startsWith(`${field}.`) || field.startsWith(`${read}.`))) {
+                        return;
+                    }
+                }
+                binding.update();
+            };
             scope.store.on(`${collectionPath}.$all`, listener);
             itemListener = { path: `${collectionPath}.$all`, listener };
         }

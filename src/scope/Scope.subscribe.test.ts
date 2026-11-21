@@ -54,7 +54,7 @@ describe('Scope.subscribe', () => {
             item.subscribe(['$v.name', '$.title'], vi.fn());
 
             // Assert
-            expect(registeredPaths(spies.on)).toEqual(['$.items.1.name', '$.items.1', '$.title']);
+            expect(registeredPaths(spies.on)).toEqual(['$.items.1.name', '$.title', '$.items.1']);
         });
 
         it('should register each distinct path once and skip locals without a store path', () => {
@@ -67,7 +67,7 @@ describe('Scope.subscribe', () => {
             scope.subscribe(['$.a.b', '$.a.b.c', '$.a.b', '$.select'], vi.fn());
 
             // Assert
-            expect(registeredPaths(spies.on)).toEqual(['$.a.b', '$.a', '$.a.b.c']);
+            expect(registeredPaths(spies.on)).toEqual(['$.a.b', '$.a.b.c', '$.a']);
         });
 
         it('should subscribe a dynamic variable through its prefix, indexer and selected entry, never literally', () => {
@@ -143,7 +143,7 @@ describe('Scope.subscribe', () => {
 
             // Assert
             expect(registeredPaths(spies.off)).toEqual(['$.a.b.c', '$.a.b', '$.a']);
-            expect(spies.off.mock.calls.every(([, fn]) => fn === listener)).toBe(true);
+            expect(spies.off.mock.calls[0]?.[1]).toBe(listener);
             expect(listener).not.toHaveBeenCalled();
         });
     });
@@ -202,7 +202,7 @@ describe('Scope.subscribe', () => {
     describe('integration matrix against a real store', () => {
         /*
          * Every mutation reaches a binding on $.a.b.c at least once. Some store calls emit on more than one subscribed
-         * path in sequence (the changed path, then insert-child/delete-child or a final update on an ancestor), so the
+         * path in sequence (the changed path, then a final update on an ancestor), so the
          * listener runs once per such emit; Story 6b's equality skip keeps the extra evaluations from touching the DOM
          */
         const matrix: ReadonlyArray<readonly [string, (store: ReturnType<typeof createMatrixStore>) => void, readonly string[]]> = Object.freeze([
@@ -210,10 +210,10 @@ describe('Scope.subscribe', () => {
             ['replace a.b', (store) => store.replace('a.b', { c: 5 }), ['$.a.b replace']],
             ['replace a with an unprefixed path', (store) => store.replace('a', { b: { c: 5 } }), ['$.a replace']],
             ['set a.b merging the same keys', (store) => store.set('a.b', { c: 2, d: 9 }), ['$.a.b.c update', '$.a.b update']],
-            ['set a.b merging fewer keys', (store) => store.set('a.b', { c: 2 }), ['$.a.b.c update', '$.a.b delete-child', '$.a.b update']],
-            ['set a replacing a composite', (store) => store.set('a', { b: { c: 3 } }), ['$.a.b.c update', '$.a.b delete-child', '$.a update']],
-            ['set a.b onto a missing b', (store) => { store.delete('a.b'); store.set('a.b', { c: 4 }); }, ['$.a.b insert', '$.a insert-child']],
-            ['delete a.b', (store) => store.delete('a.b'), ['$.a.b delete', '$.a delete-child']],
+            ['set a.b merging fewer keys', (store) => store.set('a.b', { c: 2 }), ['$.a.b.c update', '$.a.b update']],
+            ['set a replacing a composite', (store) => store.set('a', { b: { c: 3 } }), ['$.a.b.c update', '$.a update']],
+            ['set a.b onto a missing b', (store) => { store.delete('a.b'); store.set('a.b', { c: 4 }); }, ['$.a.b insert']],
+            ['delete a.b', (store) => store.delete('a.b'), ['$.a.b delete']],
             ['delete a', (store) => store.delete('a'), ['$.a delete']],
         ]);
 
@@ -241,7 +241,70 @@ describe('Scope.subscribe', () => {
             });
         }
 
-        const arrayMatrix: ReadonlyArray<readonly [string, string, (store: ReturnType<typeof createMatrixStore>) => void, readonly string[]]> = Object.freeze([
+        it('should not notify a binding when a sibling is added, changed or removed beside an ancestor of its path', () => {
+            // Arrange
+            const store = createStore<any>({ list: { s0: { name: 'A' } }, title: 'T' });
+            const emits: string[] = [];
+            new Scope(store, '$').subscribe(['$.list.s0.name'], (path, _value, _old, action) => { emits.push(`${path} ${action}`); });
+
+            // Act
+            store.set('list.s1', { name: 'B' });
+            store.set('list.s1.name', 'C');
+            store.delete('list.s1');
+            store.set('list.s0.extra', 1);
+
+            // Assert
+            expect(emits).toEqual([]);
+        });
+
+        it('should notify a binding when an element before it is removed from an array that holds its path', () => {
+            // Arrange
+            const store = createStore<any>({ rows: [{ name: 'A' }, { name: 'B' }] });
+            const emits: string[] = [];
+            new Scope(store, '$').subscribe(['$.rows.1.name'], (path, _value, _old, action) => { emits.push(`${path} ${action}`); });
+
+            // Act
+            store.delete('rows.0');
+
+            // Assert
+            expect(emits).toContain('$.rows delete-child');
+        });
+
+        it('should share one store listener per ancestor path between bindings, kept until the last is disposed', () => {
+            // Arrange
+            const store = createStore<any>({ list: { s0: { name: 'A' }, s1: { name: 'B' } } });
+            const spies = spyOnSubscriptions(store);
+            const first = vi.fn();
+            const second = vi.fn();
+            const scope = new Scope(store, '$');
+            const one = scope.subscribe(['$.list.s0.name'], first);
+            scope.subscribe(['$.list.s1.name'], second);
+
+            // Act
+            one.dispose();
+            store.replace('list', { s0: { name: 'C' }, s1: { name: 'D' } });
+
+            // Assert
+            expect(registeredPaths(spies.on).filter((path) => path === '$.list')).toHaveLength(1);
+            expect(registeredPaths(spies.off)).not.toContain('$.list');
+            expect(first).not.toHaveBeenCalled();
+            expect(second).toHaveBeenCalledWith('$.list', expect.anything(), expect.anything(), 'replace', undefined);
+        });
+
+        it('should notify a binding on an object for a child added to it', () => {
+            // Arrange
+            const store = createStore<any>({ list: { s0: 1 } });
+            const emits: string[] = [];
+            new Scope(store, '$').subscribe(['$.list'], (path, _value, _old, action) => { emits.push(`${path} ${action}`); });
+
+            // Act
+            store.set('list.s1', 2);
+
+            // Assert
+            expect(emits).toEqual(['$.list insert-child']);
+        });
+
+        const arrayMatrix:ReadonlyArray<readonly [string, string, (store: ReturnType<typeof createMatrixStore>) => void, readonly string[]]> = Object.freeze([
             ['$.items.length', 'push of a primitive', (store) => { store.state.items.push('z'); }, ['$.items insert-child']],
             ['$.items.length', 'delete of an item', (store) => { store.delete('$.items.0'); }, ['$.items delete-child']],
             ['$.items', 'push of a primitive', (store) => { store.state.items.push('z'); }, ['$.items insert-child']],

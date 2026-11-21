@@ -293,8 +293,14 @@ stateui reports through `@punyts/core`'s reporter and adds no listener; a host t
 ## Known limitations and costs
 
 - **Write cost.** StateUI registers no wildcard listeners, except one `<collection>.$all` listener for each repeat that
-  uses `sort` or `filter`. `@punyts/state` still scans every registered wildcard on each emit, so a write costs
-  O(wildcards + listeners on the path).
+  uses `sort` or `filter`; that repeat runs again only for a write to the item itself or to a field its sort and
+  filter read (`sort name`, `$v.order` in a filter), or for every write when they read the whole item.
+  `@punyts/state` still scans every registered wildcard on each emit, so a write costs O(wildcards + listeners on the
+  path).
+- **Ancestor listeners.** A binding listens to its variable's path and each ancestor up to its scope's floor, so a
+  replace or delete above it is heard. Those ancestor paths share one store listener per path, which passes over a
+  child added, changed or removed (heard at the child's own path) except on an array. Adding a row to a list wakes
+  the list's own readers, not every binding in its rows.
 - **Array mutators.** `push`, `splice`, `sort` and the other mutators emit once per index they touch, so observers
   (including `repeat`) see intermediate states during one call. For bulk changes prefer `proxy.__replace(newArray)`,
   `store.replace(path, newArray)` or `store.set` of the whole array. The array-mutator bugs recorded by Epic 2 are
