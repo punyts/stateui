@@ -1,5 +1,6 @@
-import { report } from '@punyts/core';
+import { isReported, report } from '@punyts/core';
 import type { CompiledExpression } from '@punyts/expression';
+import { BIND } from '../reporting.js';
 import type { Scope, Subscription } from '../scope/Scope.js';
 import type { TokenPart } from '../template/tokenize.js';
 
@@ -108,6 +109,9 @@ export const createBinding = <T = unknown>(options: BindingOptions<T>): Binding 
         }
         hasApplied = true;
         lastApplied = value;
+        if (isReported(BIND)) {
+            report(BIND, 'Applied a %s binding at %s', { kind, nodePath, path: scope.basePath, event: 'applied' });
+        }
     };
 
     //the disposed check comes first: a binding disposed earlier in the same emit is still in the emit's snapshot
@@ -141,5 +145,8 @@ export const createBinding = <T = unknown>(options: BindingOptions<T>): Binding 
     };
 
     scope.registerBinding(binding);
+    if (isReported(BIND)) {
+        report(BIND, 'Created a %s binding at %s', { kind, nodePath, path: scope.basePath, event: 'created' });
+    }
     return binding;
 };

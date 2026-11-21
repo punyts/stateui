@@ -1,4 +1,4 @@
-import { report } from '@punyts/core';
+import { isReported, report } from '@punyts/core';
 import Expression from '@punyts/expression';
 import { createBinding, type Binding } from '../binding/Binding.js';
 import { findNodeSettings, findParentScope } from '../component/context.js';
@@ -11,6 +11,7 @@ import {
     type Desired,
 } from './articulation.js';
 import type { NodeSettings } from './options.js';
+import { COMPONENT as COMPONENT_CATEGORY, elapsed, RENDER } from '../reporting.js';
 
 export const NODE_TAG = 'sui-node';
 export const NODE_MISSING = 'SUI-NODE-MISSING';
@@ -124,6 +125,9 @@ export class SuiNode extends HTMLElement implements ScopeProvider, ScopeConsumer
     }
 
     detach(): void {
+        if (this.scope && isReported(COMPONENT_CATEGORY)) {
+            report(COMPONENT_CATEGORY, 'Disposed a component', { tag: NODE_TAG, path: this.scope.basePath, event: 'disposed' });
+        }
         this.#attached = false;
         this.#binding?.dispose();
         this.#binding = undefined;
@@ -268,6 +272,7 @@ export class SuiNode extends HTMLElement implements ScopeProvider, ScopeConsumer
             report.error(`${NODE_MISSING}: no element for component "${component}" at ${basePath}`, { code: NODE_MISSING, state: basePath, component });
             return;
         }
+        const start = isReported(RENDER) ? performance.now() : undefined;
         const child = document.createElement(tag);
         child.setAttribute(STATE_ATTRIBUTE, basePath);
         this.#child = child;
@@ -278,6 +283,9 @@ export class SuiNode extends HTMLElement implements ScopeProvider, ScopeConsumer
         this.append(child);
         if (scope) {
             this.#bindLayout(scope, child);
+        }
+        if (start !== undefined) {
+            report(RENDER, 'Rendered %s as %s at %s in %s', { tag: NODE_TAG, component, path: basePath, ms: elapsed(start), child: tag });
         }
     }
 }

@@ -1,3 +1,4 @@
+import { isReported, report } from '@punyts/core';
 import type { CompiledExpression } from '@punyts/expression';
 import { ATTRIBUTE_KIND, EVENT_KIND, TEXT_KIND, isEventAttribute } from '../binding/builtins.js';
 import { getBindingKind, getBindingKinds } from '../binding/registry.js';
@@ -5,6 +6,7 @@ import type { BindingKind, PlanEntry } from '../binding/types.js';
 import { TemplateCompileError } from '../errors.js';
 import { compileRepeat } from '../binding/iterator.js';
 import { STATE_ATTRIBUTE, isLocalExpression } from '../binding/state.js';
+import { elapsed, TEMPLATE } from '../reporting.js';
 import { compileChain } from './chain.js';
 import { parseTemplate } from './parse.js';
 import { tokenize } from './tokenize.js';
@@ -279,15 +281,22 @@ export const compileNodes = (nodes: readonly Node[]): CompiledTemplate => {
 export const compileTemplate = (source: string): CompiledTemplate => {
     const cached = compiledTemplates.get(source);
     if (cached) {
+        if (isReported(TEMPLATE)) {
+            report(TEMPLATE, 'Served a compiled template from the cache', { bindings: cached.plan.length, length: source.length, event: 'cached' });
+        }
         return cached;
     }
 
+    const start = isReported(TEMPLATE) ? performance.now() : undefined;
     assertNoExpressionInNames(source);
     //the parsed nodes live in an XML document; build their HTML counterparts in an inert document, never the live one
     inertDocument ??= document.implementation.createHTMLDocument('');
     const inert = inertDocument;
     const compiled = compileNodes(parseTemplate(source).map((element) => buildNode(element, inert)));
     compiledTemplates.set(source, compiled);
+    if (start !== undefined) {
+        report(TEMPLATE, 'Compiled a template with %s bindings in %s', { bindings: compiled.plan.length, ms: elapsed(start), length: source.length, event: 'compiled' });
+    }
     return compiled;
 };
 

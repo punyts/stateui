@@ -34,7 +34,7 @@ describe('mount and the waiting set (happy-dom)', () => {
 
         // Assert
         expect(consumer.attach).not.toHaveBeenCalled();
-        expect(vi.mocked(report).mock.calls.filter(([category]) => category === 'stateui-waiting')).toHaveLength(1);
+        expect(vi.mocked(report).mock.calls.filter(([category]) => category === 'stateui.waiting')).toHaveLength(1);
         expect(errorSpy).not.toHaveBeenCalled();
         mount(host, createStore<any>({}));
         expect(consumer.attach).toHaveBeenCalledTimes(1);

@@ -277,6 +277,19 @@ registerMixin('tooltip', (element, attrs, scope) => {
 `src/guarantees.browser.test.ts` checks each of these in Chromium; `src/guarantees.test.ts` scans the source for
 layout reads, async code, `eval` and `innerHTML`.
 
+## Reporting
+
+stateui reports through `@punyts/core`'s reporter and adds no listener; a host turns the categories on (`stateui.*` for all). Reports hold tags, paths, names, kinds, counts and durations, never a state value or an expression result.
+
+| Category | Reports |
+|---|---|
+| `stateui.render` | A component or `sui-node` rendered: tag, scope path, `ms`, bindings; a node also its component name and child tag |
+| `stateui.component` | A component connected, moved (`kept` or connected again), disconnected or disposed: tag, path, event |
+| `stateui.repeat` | A reconcile: node path, scope path, created, reused, moved, removed, keyed, `ms` |
+| `stateui.bind` | A binding created or applied: kind, node path, path (per binding: turn it on only to follow one screen) |
+| `stateui.template` | A template compiled (bindings, source length, `ms`), served from the cache, or instantiated (bindings, path, `ms`) |
+| `stateui.waiting` | A component waiting for a mounted store above it: tag |
+
 ## Known limitations and costs
 
 - **Write cost.** StateUI registers no wildcard listeners, except one `<collection>.$all` listener for each repeat that

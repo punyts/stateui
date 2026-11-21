@@ -1,5 +1,6 @@
-import { report } from '@punyts/core';
+import { isReported, report } from '@punyts/core';
 import type { EventListenerFn } from '@punyts/state';
+import { elapsed, REPEAT } from '../reporting.js';
 import { normalizePath } from '../scope/path.js';
 import type { LocalEntry, Scope } from '../scope/Scope.js';
 import { classifyVariable } from '../scope/variables.js';
@@ -29,6 +30,14 @@ interface RenderedItem extends ItemEntry {
     scope: Scope;
     instance: TemplateInstance;
     nodes: Node[];
+}
+
+//what one reconcile did, for the stateui.repeat report
+interface ReconcileCounts {
+    created: number;
+    reused: number;
+    moved: number;
+    removed: number;
 }
 
 export const isIterator = (value: unknown): value is ExpressionIterator => {
@@ -189,7 +198,7 @@ export const attachRepeat = (node: Node, entry: PlanEntry, scope: Scope): Bindin
         return items.find((item) => item.nodes.some((itemNode) => chain.some((active) => itemNode.contains(active))));
     };
 
-    const reconcileKeyed = (iterator: ExpressionIterator | undefined, entries: ItemEntry[]) => {
+    const reconcileKeyed = (iterator: ExpressionIterator | undefined, entries: ItemEntry[]): ReconcileCounts => {
         const keyValues = entries.map((itemEntry) => {
             const keyScope = scope.child(localsFor(iterator!, itemEntry));
             return keyScope.evaluate(data.key!);
@@ -216,19 +225,25 @@ export const attachRepeat = (node: Node, entry: PlanEntry, scope: Scope): Bindin
 
         //walk backwards so each item is placed before the one after it; stable items are already in place
         let reference: Node = node;
+        let moved = 0;
         for (let position = next.length - 1; position >= 0; position--) {
             const item = next[position];
             if (!plan.stable.has(item)) {
+                if (plan.matches[position]) {
+                    moved++;
+                }
                 for (const itemNode of item.nodes) {
                     placeBefore(node.parentNode!, itemNode, reference);
                 }
             }
             reference = item.nodes[0] ?? reference;
         }
+        const reused = plan.matches.filter(Boolean).length;
         items = next;
+        return { created: next.length - reused, reused, moved, removed: plan.removed.length };
     };
 
-    const reconcile = (value: unknown) => {
+    const reconcile = (value: unknown): ReconcileCounts => {
         const iterator = isIterator(value) ? value : undefined;
         const collectionPath = resolveCollectionPath();
         const entries: ItemEntry[] = (iterator?.keys ?? []).map((key, position) => {
@@ -237,8 +252,7 @@ export const attachRepeat = (node: Node, entry: PlanEntry, scope: Scope): Bindin
         });
 
         if (data.key) {
-            reconcileKeyed(iterator, entries);
-            return;
+            return reconcileKeyed(iterator, entries);
         }
 
         let firstChanged = 0;
@@ -260,7 +274,9 @@ export const attachRepeat = (node: Node, entry: PlanEntry, scope: Scope): Bindin
             }
             node.parentNode!.insertBefore(fragment, node);
         }
+        const removed = items.length - firstChanged;
         items = [...kept, ...created];
+        return { created: created.length, reused: kept.length, moved: 0, removed };
     };
 
     /*
@@ -276,7 +292,17 @@ export const attachRepeat = (node: Node, entry: PlanEntry, scope: Scope): Bindin
         }
         reconciling = true;
         try {
-            reconcile(value);
+            const start = isReported(REPEAT) ? performance.now() : undefined;
+            const counts = reconcile(value);
+            if (start !== undefined) {
+                report(REPEAT, 'Reconciled %s: %s created, %s reused, %s moved, %s removed', {
+                    nodePath: entry.nodePath,
+                    ...counts,
+                    keyed: data.key !== undefined,
+                    path: scope.basePath,
+                    ms: elapsed(start),
+                });
+            }
         } finally {
             reconciling = false;
         }

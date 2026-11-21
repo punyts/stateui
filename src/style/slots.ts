@@ -55,7 +55,8 @@ export const sheetSlots = (sheet: CSSStyleSheet, count: number): RuleSlots => {
                     entry.inserted = true;
                 }
                 catch (error) {
-                    report.error(`Skipped an invalid dynamic style rule "${text}": ${error instanceof Error ? error.message : String(error)}`, { error });
+                    //the browser's message quotes the rule, which holds expression values, so only the position is reported
+                    report.error('Skipped an invalid dynamic style rule', { position });
                 }
             });
         },

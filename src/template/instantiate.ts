@@ -1,6 +1,8 @@
+import { isReported, report } from '@punyts/core';
 import type { Binding } from '../binding/Binding.js';
 import { getBindingKind } from '../binding/registry.js';
 import { StateUIError } from '../errors.js';
+import { elapsed, TEMPLATE } from '../reporting.js';
 import type { Scope } from '../scope/Scope.js';
 import type { CompiledTemplate } from './compile.js';
 
@@ -33,6 +35,7 @@ const resolveNodePath = (root: Node, path: number[]) => {
  * @throws StateUIError when a plan entry's kind has no registered attach step
  */
 export const instantiate = (compiled: CompiledTemplate, scope: Scope): TemplateInstance => {
+    const start = isReported(TEMPLATE) ? performance.now() : undefined;
     const fragment = document.importNode(compiled.template.content, true);
 
     //resolve every node before attaching: attaching a structural kind (if, repeat) may move nodes
@@ -62,6 +65,9 @@ export const instantiate = (compiled: CompiledTemplate, scope: Scope): TemplateI
         throw error;
     }
 
+    if (start !== undefined) {
+        report(TEMPLATE, 'Instantiated a template with %s bindings at %s in %s', { bindings: bindings.length, path: scope.basePath, ms: elapsed(start), event: 'instantiated' });
+    }
     let disposed = false;
     return {
         fragment,

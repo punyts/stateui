@@ -1,4 +1,5 @@
-import { report } from '@punyts/core';
+import { isReported, report } from '@punyts/core';
+import { COMPONENT, describeConsumer, WAITING } from '../reporting.js';
 import { findMountRoot, findParentScope, findScopeOwnerElement, isBeneath } from './context.js';
 import type { ScopeConsumer } from './types.js';
 
@@ -19,7 +20,7 @@ export const registerWaiting = (consumer: ScopeConsumer): void => {
         return;
     }
     waiting.add(consumer);
-    report('stateui-waiting', `<${consumer.element.localName}> is waiting for a mounted store above it`);
+    report(WAITING, `<${consumer.element.localName}> is waiting for a mounted store above it`, { tag: consumer.element.localName });
 };
 
 export const unregisterWaiting = (consumer: ScopeConsumer): void => {
@@ -35,6 +36,9 @@ export const connectConsumer = (consumer: ScopeConsumer): void => {
         attached.add(consumer);
         owners.set(consumer, findScopeOwnerElement(consumer.element));
         consumer.attach();
+        if (isReported(COMPONENT)) {
+            report(COMPONENT, 'Connected a component', { ...describeConsumer(consumer), event: 'connected' });
+        }
         return;
     }
     registerWaiting(consumer);
@@ -46,7 +50,11 @@ export const connectConsumer = (consumer: ScopeConsumer): void => {
  * @param consumer
  */
 export const moveConsumer = (consumer: ScopeConsumer): void => {
-    if (attached.has(consumer) && owners.get(consumer) === findScopeOwnerElement(consumer.element)) {
+    const kept = attached.has(consumer) && owners.get(consumer) === findScopeOwnerElement(consumer.element);
+    if (isReported(COMPONENT)) {
+        report(COMPONENT, 'Moved a component', { ...describeConsumer(consumer), event: 'moved', kept });
+    }
+    if (kept) {
         return;
     }
     disconnectConsumer(consumer);
@@ -60,7 +68,11 @@ export const moveConsumer = (consumer: ScopeConsumer): void => {
 export const disconnectConsumer = (consumer: ScopeConsumer): void => {
     unregisterWaiting(consumer);
     if (attached.delete(consumer)) {
+        const described = isReported(COMPONENT) ? describeConsumer(consumer) : undefined;
         consumer.detach();
+        if (described) {
+            report(COMPONENT, 'Disconnected a component', { ...described, event: 'disconnected' });
+        }
     }
 };
 
@@ -75,6 +87,9 @@ export const attachWaitingBeneath = (host: Element): void => {
             attached.add(consumer);
             owners.set(consumer, findScopeOwnerElement(consumer.element));
             consumer.attach();
+            if (isReported(COMPONENT)) {
+                report(COMPONENT, 'Connected a component', { ...describeConsumer(consumer), event: 'connected' });
+            }
         }
     }
 };

@@ -49,7 +49,7 @@ const renderHeader = (parts: TokenPart[], prelude: boolean, scope: Scope, litera
             continue;
         }
         if (!PATT_SAFE_PRELUDE.test(string)) {
-            report.error(`Skipped a dynamic style rule: the value "${string}" is not allowed in an at-rule prelude`, { value: string });
+            report.error('Skipped a dynamic style rule: an expression value is not allowed in an at-rule prelude', { length: string.length });
             return undefined;
         }
         text += string;

@@ -1,4 +1,5 @@
-import { report } from '@punyts/core';
+import { isReported, report } from '@punyts/core';
+import { COMPONENT, elapsed, RENDER } from '../reporting.js';
 import { resolveScopePath } from '../scope/path.js';
 import { Scope } from '../scope/Scope.js';
 import { attachLightDynamicRules, attachShadowDynamicRules } from '../style/dynamic.js';
@@ -112,6 +113,7 @@ export class StateUIElement extends HTMLElement implements ScopeProvider, ScopeC
         if (basePath === undefined) {
             return;
         }
+        const start = isReported(RENDER) ? performance.now() : undefined;
         const scope = new Scope(context.store, basePath, context.callable === undefined ? {} : { callable: context.callable });
         this.scope = scope;
         //the controller runs before instantiate, so its members are locals when bindings attach
@@ -130,12 +132,16 @@ export class StateUIElement extends HTMLElement implements ScopeProvider, ScopeC
             this.#disposeDynamicRules = styleProgram && attachLightDynamicRules(this, styleProgram, scope);
             this.#lightNodes = Array.from(fragment.childNodes);
             this.append(fragment);
-            return;
         }
-        this.#shadowRoot ??= this.attachShadow({ mode: shadowMode });
-        this.#releaseStyles = styleProgram && adoptStyles(this.#shadowRoot, styleProgram);
-        this.#disposeDynamicRules = styleProgram && attachShadowDynamicRules(this.#shadowRoot, styleProgram, scope);
-        this.#shadowRoot.append(fragment);
+        else {
+            this.#shadowRoot ??= this.attachShadow({ mode: shadowMode });
+            this.#releaseStyles = styleProgram && adoptStyles(this.#shadowRoot, styleProgram);
+            this.#disposeDynamicRules = styleProgram && attachShadowDynamicRules(this.#shadowRoot, styleProgram, scope);
+            this.#shadowRoot.append(fragment);
+        }
+        if (start !== undefined) {
+            report(RENDER, 'Rendered %s at %s in %s', { tag: this.localName, path: basePath, ms: elapsed(start), bindings: compiled.plan.length });
+        }
     }
 
     /**
@@ -201,6 +207,9 @@ export class StateUIElement extends HTMLElement implements ScopeProvider, ScopeC
      * Disposes every binding and removes the nodes this instance added, so a reconnect renders from scratch
      */
     detach(): void {
+        if (this.scope && isReported(COMPONENT)) {
+            report(COMPONENT, 'Disposed a component', { tag: this.localName, path: this.scope.basePath, event: 'disposed' });
+        }
         this.#attached = false;
         this.#instance?.dispose();
         this.#instance = undefined;
