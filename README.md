@@ -57,7 +57,7 @@ in the store (see [The `state` attribute](#the-state-attribute)).
 | Repeat | `<li repeat="{{ $k,$i,$v in $.items }}">{{ $v.name }}</li>` | `$k` key, `$i` position, `$v` value. `for` instead of `in` counts: `{{ $k,$i for $.count }}`. |
 | Keyed repeat | `repeat="{{ $k,$i,$v in $.items }}" key="{{ $v.id }}"` | Items are moved, not re-rendered, when the order changes: only those that left their relative order, with `moveBefore` where the browser has it, so an element moved keeps its state (an iframe its document), the item holding the focus is never moved (the others move around it), and a component moved under the same scope owner stays attached as it is (`connectedMoveCallback`). `in` also iterates a plain object map (`$k` the key, `$v` the entry, insertion order): `repeat="{{ $k,$i,$v in $.map }}" key="{{ $k }}"`. |
 | Sort and filter | `repeat="{{ $k,$i,$v in $.items sort $v.price desc filter $v.stock > 0 }}"` | `sort` takes a field name (`sort name`) or an iterator-local path (`sort $v.price`), then optionally `asc` (default) or `desc`. |
-| Two-way binding | `<input value="{{ $.name }}" bind="value" />` | `bind` names a sibling `{{ }}` attribute: `value`, `checked` or `valueAsNumber`. Input and change events write the variable's store path. |
+| Two-way binding | `<input value="{{ $.name }}" bind="value" />` | `bind` names a sibling `{{ }}` attribute: `value`, `checked` or `valueAsNumber`. Input and change events write the variable's store path; a failed write is reported, unless the scope's own state is gone (the element is being removed with it). |
 | Mixin | `<div tooltip="{{ $.help }}">` | A registered attribute directive; see [Mixins](#mixins). |
 
 `<script>` and `<style>` are refused in templates. Styles go through the `styles` option.

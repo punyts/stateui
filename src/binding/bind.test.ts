@@ -156,5 +156,25 @@ describe('bind (two-way)', () => {
                 errorSpy.mockRestore();
             }
         });
+
+        it('should write nothing and report nothing when the scope\'s own state is gone, as when its element is being removed', () => {
+            // Arrange
+            const errorSpy = vi.spyOn(report, 'error').mockImplementation(() => undefined);
+            const { store, input } = render('<input value="{{ $.value }}" bind="value" />', { field: { value: 'a' } }, (root) => new Scope(root.store, '$.field', { parent: root }));
+            store.delete('$.field');
+            input.value = 'ab';
+
+            try {
+                // Act
+                input.dispatchEvent(new Event('change'));
+
+                // Assert
+                expect(errorSpy).not.toHaveBeenCalled();
+                expect(store.get('$.field')).toBeUndefined();
+            }
+            finally {
+                errorSpy.mockRestore();
+            }
+        });
     });
 });

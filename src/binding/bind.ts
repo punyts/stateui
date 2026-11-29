@@ -67,7 +67,9 @@ const toPropertyValue = (property: BindProperty, value: unknown) => {
  * Two-way binding. State to DOM writes element[prop] only when !Object.is(element[prop], next), so typing never
  * rewrites the field and an empty number field (NaN, which the store re-emits because NaN !== NaN) can't loop.
  * DOM to state listens to input and change and calls store.set on the variable's absolute store path, resolved at
- * event time so a rebound repeat item writes to its current item; a failed set (missing parent) is reported
+ * event time so a rebound repeat item writes to its current item; a failed set (missing parent) is reported, unless the
+ * scope's own state is gone: the element is being removed with it, and Chromium fires change when a focused field that
+ * was typed in is removed
  * @param node
  * @param entry
  * @param scope
@@ -89,7 +91,7 @@ export const attachBind = (node: Node, entry: PlanEntry, scope: Scope): Binding 
     const writeBack = () => {
         const path = resolvePath();
         const written = path !== undefined && scope.store.set<string | number | boolean>(path, element[property] as string | number | boolean);
-        if (!written) {
+        if (!written && scope.store.get(scope.basePath) !== undefined) {
             report.error(`[bind binding at node path ${JSON.stringify(entry.nodePath)}] could not write ${property} to ${path ?? variable}`, {
                 kind: entry.kind,
                 nodePath: entry.nodePath,
