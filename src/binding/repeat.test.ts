@@ -101,6 +101,24 @@ describe('repeat', () => {
             expect(texts(root)).toEqual(['b', 'c', 'z']);
         });
 
+        it('should repeat nothing and report no error when its store collection holds nothing', () => {
+            // Arrange
+            const errors: string[] = [];
+            addListener((_timestamp, category) => { errors.push(category); }, 'error');
+            const { store, root } = render('<ul><li repeat="{{ $k,$i,$v in $.items }}" key="{{ $k }}">{{ $v }}</li></ul>', { items: { a: 'A' } });
+
+            // Act
+            store.delete('items');
+            const gone = texts(root);
+            store.set('items', { b: 'B' });
+
+            // Assert
+            clearListeners();
+            expect(errors).toEqual([]);
+            expect(gone).toEqual([]);
+            expect(texts(root)).toEqual(['B']);
+        });
+
         it('should not run a sorted repeat again for a write to an item field its sort does not read', () => {
             // Arrange
             const reconciles: string[] = [];

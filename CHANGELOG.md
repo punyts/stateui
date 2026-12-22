@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **A repeat whose store collection holds nothing repeats nothing, with no error.** Fix: a row taken away from a repeat let a template in it hear its collection go before the repeat disposed the row, and its own repeat reported "The iterator collection must be an object or an array" (the editor's Layout placement fields logged it on every selection). `createBinding` takes `missing`, and the repeat binding applies nothing in place of evaluating while its collection's store path holds undefined or null. `src/binding/repeat.test.ts`.
 - **Licensed under Apache-2.0 instead of MIT.** Apache-2.0 is as permissive as MIT and adds a patent grant. Releases
   before this one remain under MIT.
 - **A two-way field removed with its state no longer reports a failed write.** Fix: Chromium fires `change` when a focused field that was typed in is removed, and its `bind` then wrote under a node already gone from the store and reported "could not write value" (the Magnetic editor did so whenever it drew its inspector anew while a text was being typed). A write-back that fails while the scope's own state is gone is now dropped without a report; one whose scope is still there is reported as before. Test: `src/binding/bind.test.ts` ("should write nothing and report nothing when the scope's own state is gone, as when its element is being removed").

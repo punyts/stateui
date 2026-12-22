@@ -18,6 +18,8 @@ export interface BindingOptions<T = unknown> {
     //the binding kind (text, attribute, event, ...) and the node's childNodes path, for error reports
     kind: string;
     nodePath: number[];
+    //when it returns true, undefined is applied in place of evaluating (a repeat whose store collection holds nothing)
+    missing?: () => boolean;
 }
 
 export interface Binding {
@@ -74,7 +76,7 @@ const evaluate = (scope: Scope, expressions: BindingExpressions): unknown => {
  * @param options
  */
 export const createBinding = <T = unknown>(options: BindingOptions<T>): Binding => {
-    const { scope, expressions, apply, kind, nodePath } = options;
+    const { scope, expressions, apply, kind, nodePath, missing } = options;
     const variables = getVariables(expressions);
     const label = `[${kind} binding at node path ${JSON.stringify(nodePath)}]`;
 
@@ -89,7 +91,7 @@ export const createBinding = <T = unknown>(options: BindingOptions<T>): Binding 
 
         let value: unknown;
         try {
-            value = evaluate(scope, expressions);
+            value = missing?.() === true ? undefined : evaluate(scope, expressions);
         }
         catch (error) {
             report.error(`${label} expression failed: ${error instanceof Error ? error.message : String(error)}`, { kind, nodePath, error });

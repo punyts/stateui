@@ -319,6 +319,12 @@ export const attachRepeat = (node: Node, entry: PlanEntry, scope: Scope): Bindin
         kind: entry.kind,
         nodePath: entry.nodePath,
         apply,
+        // A store collection that holds nothing repeats nothing. It is transient as a row is taken away: a template in
+        // the row hears its collection go before the repeat that holds the row disposes it
+        missing: () => {
+            const collectionPath = resolveCollectionPath();
+            return collectionPath !== undefined && scope.store.get(collectionPath) == null;
+        },
     });
 
     //sort and filter read item fields, which only emit on item paths
