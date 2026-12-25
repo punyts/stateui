@@ -15,4 +15,4 @@ export type { ShadowMode } from "./component/StateUIElement.js";
 export { registerMixin, unregisterMixin } from "./mixin/registry.js";
 export type { Disposer, Mixin } from "./mixin/registry.js";
 export { SuiNode } from "./node/SuiNode.js";
-export type { NodeOptions, NodeResolver, NodeSettings, NodeThemeMapper } from "./node/options.js";
+export type { NodeDefaults, NodeOptions, NodeResolver, NodeSettings, NodeThemeMapper } from "./node/options.js";

@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **A node shows a chosen value for a reflected property it leaves unset.** `NodeOptions.defaults` (`NodeDefaults`:
+  `watch` and `value`) gives the value; `<sui-node>` reflects it and redraws when a watched store path changes, so a
+  theme's presentation reaches a node without a write into it (docs/design/theme-presentation.md). Covered through stateui-app's
+  `src/core/theme/presentation.test.ts`; no browser test of its own yet.
 - **A repeat whose store collection holds nothing repeats nothing, with no error.** Fix: a row taken away from a repeat let a template in it hear its collection go before the repeat disposed the row, and its own repeat reported "The iterator collection must be an object or an array" (the editor's Layout placement fields logged it on every selection). `createBinding` takes `missing`, and the repeat binding applies nothing in place of evaluating while its collection's store path holds undefined or null. `src/binding/repeat.test.ts`.
 - **Licensed under Apache-2.0 instead of MIT.** Apache-2.0 is as permissive as MIT and adds a patent grant. Releases
   before this one remain under MIT.

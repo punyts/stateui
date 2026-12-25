@@ -39,7 +39,8 @@ const findLayoutHost = (child: Element): Element => child.shadowRoot?.querySelec
  * It also writes, reactively and write-only, the node's presentation onto the child: `placement` as attributes
  * (`region="nw"`, `row-span="2"`), `layout` as attributes and `--layout-*` custom properties on the child's
  * `layout-host` (or the child), `theme` as custom properties named by the theme mapper, and the properties the
- * `reflect` option lists for the component as attributes. Names that are not safe are reported as SUI-NODE-NAME
+ * `reflect` option lists for the component as attributes; a property the node leaves unset takes the value the
+ * `defaults` option chooses, rewritten when a path it watches changes. Names that are not safe are reported as SUI-NODE-NAME
  */
 export class SuiNode extends HTMLElement implements ScopeProvider, ScopeConsumer {
     static observedAttributes = [STATE_ATTRIBUTE];
@@ -174,6 +175,49 @@ export class SuiNode extends HTMLElement implements ScopeProvider, ScopeConsumer
     }
 
     /**
+     * Calls write whenever a value at one of the absolute paths changes, until the child is removed
+     * @param scope
+     * @param paths
+     * @param write
+     */
+    #watchPaths(scope: Scope, paths: string[], write: () => void): void {
+        if (paths.length === 0) {
+            return;
+        }
+        const listener = () => write();
+        for (const path of paths) {
+            scope.store.on(path, listener);
+        }
+        this.#subscriptions.push(() => {
+            for (const path of paths) {
+                scope.store.off(path, listener);
+            }
+        });
+    }
+
+    /** The paths the defaults option watches for the node; a failing option is reported and watches nothing */
+    #defaultPaths(defaults: NonNullable<NodeSettings['options']['defaults']>, basePath: string, read: (path: string) => unknown): string[] {
+        try {
+            return defaults.watch(basePath, read);
+        }
+        catch (error) {
+            report.error(`<${NODE_TAG}> the defaults option failed at ${basePath}: ${error instanceof Error ? error.message : String(error)}`, { state: basePath });
+            return [];
+        }
+    }
+
+    /** The value the defaults option chooses for an unset property; a failing option is reported and chooses none */
+    #chosen(defaults: NonNullable<NodeSettings['options']['defaults']>, component: string, name: string, basePath: string, read: (path: string) => unknown): unknown {
+        try {
+            return defaults.value(component, name, basePath, read);
+        }
+        catch (error) {
+            report.error(`<${NODE_TAG}> the defaults option failed for "${component}": ${error instanceof Error ? error.message : String(error)}`, { component });
+            return undefined;
+        }
+    }
+
+    /**
      * Lists the properties the reflect option names for the component, dropping (and reporting) unsafe ones.
      * A failing option is reported and reflects nothing
      * @param component
@@ -217,17 +261,27 @@ export class SuiNode extends HTMLElement implements ScopeProvider, ScopeConsumer
         }
         const names = this.#reflectedProperties(component);
         if (names.length > 0) {
-            const reads = names.map((name) => ({ attribute: toKebab(name), expression: Expression(`$.${name}`) }));
-            this.#watch(scope, reads.flatMap(({ expression }) => expression.variables), [], () => {
+            const reads = names.map((name) => ({ name, attribute: toKebab(name), expression: Expression(`$.${name}`) }));
+            const defaults = this.#settings.options.defaults;
+            const read = (path: string): unknown => scope.store.get(path);
+            const write = (): void => {
                 const desired: Desired = new Map();
-                for (const { attribute, expression } of reads) {
-                    const text = attributeText(scope.evaluate(expression));
+                for (const { name, attribute, expression } of reads) {
+                    let value = scope.evaluate(expression);
+                    if (value === undefined && defaults) {
+                        value = this.#chosen(defaults, component, name, scope.basePath, read);
+                    }
+                    const text = attributeText(value);
                     if (text !== undefined) {
                         desired.set(attribute, text);
                     }
                 }
                 this.#reflected.sync(child, desired, new Map());
-            });
+            };
+            if (defaults) {
+                this.#watchPaths(scope, this.#defaultPaths(defaults, scope.basePath, read), write);
+            }
+            this.#watch(scope, reads.flatMap(({ expression }) => expression.variables), [], write);
         }
     }
 
